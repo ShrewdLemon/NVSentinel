@@ -4403,7 +4403,7 @@ health-events-analyzer:
 
     [rules.history]
     window = "10m"
-    filter = "e.status.faultRemediated && e.isFatal == event.isFatal"
+    filter = "e.status.faultRemediated && !e.isHealthy && e.isFatal == event.isFatal"
     aggregate = "count"
 
     [[rules]]

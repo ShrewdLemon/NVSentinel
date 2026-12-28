@@ -135,6 +135,56 @@ func TestPortableRules_Replay_GiveTheStageResults(t *testing.T) {
 	}
 }
 
+// TestPortableMultipleRemediations_HealthyMarkers_DoNotCount checks that the portable MultipleRemediations rule
+// counts only unhealthy events. fault-remediation also sets faultRemediated on the healthy event that ends or
+// narrows a quarantine, and no remediation ran for it (#2831). The stage rule gets the same condition separately,
+// so this test is not part of the replay.
+func TestPortableMultipleRemediations_HealthyMarkers_DoNotCount(t *testing.T) {
+	stores := map[string]replayStore{"mongodb": newMongoReplayStore(newRuleTestMongoDBClient(t))}
+	if pg := newPostgresReplayStore(t); pg != nil {
+		stores["postgresql"] = pg
+	}
+
+	now := time.Now().Unix()
+	run := strconv.FormatInt(time.Now().UnixNano(), 36)
+
+	for i, source := range shippedRuleSources(t) {
+		rule, ok := loadShippedRulesBlock(t, source.path, "portableConfig")["MultipleRemediations"]
+		require.True(t, ok, "MultipleRemediations not found in %s", source.name)
+
+		tests := []struct {
+			name    string
+			healthy bool
+			want    bool
+		}{
+			{"healthy markers do not count", true, false},
+			{"remediated unhealthy events count", false, true},
+		}
+
+		for _, tc := range tests {
+			t.Run(source.name+"/"+tc.name, func(t *testing.T) {
+				node := fmt.Sprintf("markers-%s-%d-%t", run, i, tc.healthy)
+
+				for name, store := range stores {
+					for age := int64(300); age > 0; age -= 60 {
+						e := xid(node, "48", gpuA, age)
+						e.fatal, e.healthy, e.remediated = false, tc.healthy, true
+						store.insert(t, e.withStatus(now))
+					}
+
+					trigger := xid(node, "48", gpuA, 0)
+					trigger.fatal = false
+					stored := trigger.withStatus(now)
+					id := store.insert(t, stored)
+
+					got := portableResult(t, context.Background(), rule, store.history(), stored, id, true)
+					assert.Equal(t, tc.want, got, name)
+				}
+			})
+		}
+	}
+}
+
 func stageResult(t *testing.T, r *Reconciler, rule config.HealthEventsAnalyzerRule,
 	event datamodels.HealthEventWithStatus) bool {
 	t.Helper()

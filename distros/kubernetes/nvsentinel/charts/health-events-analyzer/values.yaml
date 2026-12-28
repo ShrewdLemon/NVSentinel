@@ -3954,7 +3954,7 @@ portableConfig: |
 
   [rules.history]
   window = "168h"
-  filter = "e.status.faultRemediated && e.isFatal == event.isFatal"
+  filter = "e.status.faultRemediated && !e.isHealthy && e.isFatal == event.isFatal"
   aggregate = "count"
 
   [[rules]]
